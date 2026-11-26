@@ -68,3 +68,5 @@ The object can detect:
 - `equalsCanonical()` maps IPv4 to IPv6 first and can compare across versions
 
 IPv4-mapped IPv6 addresses use their embedded IPv4 address for classification and masking; CIDR and strict equality remain version-sensitive. `isPublic()` is not an SSRF protection mechanism: DNS resolution, address selection, redirects and network policy must also be checked.
+
+Global-unicast classification follows the IANA IPv4 and IPv6 special-purpose registries (2025-10-09 snapshot); deprecated or indeterminate special ranges are not global, and native IPv6 is conservatively restricted to 2000::/3 plus explicitly global special assignments. The policy requires review when the registries change. See https://www.iana.org/assignments/iana-ipv4-special-registry and https://www.iana.org/assignments/iana-ipv6-special-registry.

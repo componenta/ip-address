@@ -59,3 +59,23 @@ it('checks exact and partial byte CIDR boundaries', function (): void {
         ->and(IpAddress::fromString('::1')->isInRange('::/0'))->toBeTrue()
         ->and(IpAddress::fromString('::1')->isInRange('::/129'))->toBeFalse();
 });
+
+it('tracks special-purpose IANA ranges and more-specific exceptions', function (string $ip, bool $expected): void {
+    expect(IpAddress::fromString($ip)->isPublic())->toBe($expected);
+})->with([
+    ['192.88.99.1', false], ['192.88.99.2', false], ['192.0.0.8', false],
+    ['192.0.0.9', true], ['192.0.0.10', true], ['192.0.0.11', false],
+    ['::2', false], ['64:ff9b::1', true], ['64:ff9b:1::1', false],
+    ['100:0:0:1::1', false], ['2001:1::3', true], ['2001:3::1', true],
+    ['2001:4:112::1', true], ['2001:20::1', true], ['2001:30::1', true],
+    ['2001:2::1', false], ['2002::1', false], ['fec0::1', false],
+    ['4000::1', false], ['::ffff:8.8.8.8', true],
+]);
+
+it('rejects NUL bytes consistently in all input paths', function (): void {
+    $bad = "127.0.0.1\0";
+    expect(IpAddress::tryFromString($bad))->toBeNull()
+        ->and(IpAddress::isValid($bad))->toBeFalse()
+        ->and(IpAddress::isValidV4($bad))->toBeFalse()
+        ->and(IpAddress::fromString('127.0.0.1')->isInRange($bad))->toBeFalse();
+});

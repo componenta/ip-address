@@ -33,10 +33,13 @@ final readonly class IpAddress implements Stringable, JsonSerializable
     ];
 
     public IpVersion $version;
+    private string $packed;
 
     private function __construct(
         public string $value,
+        string $packed,
     ) {
+        $this->packed = $packed;
         $this->version = str_contains($value, ':') ? IpVersion::V6 : IpVersion::V4;
     }
 
@@ -46,19 +49,19 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      */
     public static function fromString(string $ip): self
     {
-        $ip = trim($ip);
+        $ip = trim($ip, ' ');
 
         if ($ip === '') {
             throw new InvalidArgumentException('IP address cannot be empty');
         }
 
-        $normalized = self::normalize($ip);
+        $packed = self::pack($ip);
 
-        if ($normalized === null) {
+        if ($packed === null) {
             throw new InvalidArgumentException("Invalid IP address: {$ip}");
         }
 
-        return new self($normalized);
+        return new self(inet_ntop($packed), $packed);
     }
 
     public static function tryFromString(string $ip): ?self
@@ -73,17 +76,19 @@ final readonly class IpAddress implements Stringable, JsonSerializable
 
     public static function isValid(string $ip): bool
     {
-        return self::normalize(trim($ip)) !== null;
+        return self::pack(trim($ip, ' ')) !== null;
     }
 
     public static function isValidV4(string $ip): bool
     {
-        return filter_var(trim($ip), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
+        $packed = self::pack(trim($ip, ' '));
+        return $packed !== null && strlen($packed) === 4;
     }
 
     public static function isValidV6(string $ip): bool
     {
-        return filter_var(trim($ip), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        $packed = self::pack(trim($ip, ' '));
+        return $packed !== null && strlen($packed) === 16;
     }
 
 
@@ -145,16 +150,31 @@ final readonly class IpAddress implements Stringable, JsonSerializable
             return $mapped->isPublic();
         }
 
-        if ($this->isMulticast() || $this->isInAnyRange(['3fff::/20', '5f00::/16'])) {
-            return false;
+        // IANA special-purpose registries, last updated 2025-10-09.
+        // Unknown/deprecated global-reachability entries are treated as false.
+        if ($this->isV4()) {
+            if (in_array($this->value, ['192.0.0.9', '192.0.0.10'], true)) {
+                return true;
+            }
+            return !$this->isInAnyRange([
+                '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
+                '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24',
+                '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16',
+                '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24',
+                '224.0.0.0/4', '240.0.0.0/4',
+            ]);
         }
 
-        // More-specific globally reachable IANA assignments inside 192.0.0.0/24.
-        if ($this->isV4() && in_array($this->value, ['192.0.0.9', '192.0.0.10'], true)) {
+        if ($this->isInAnyRange([
+            '64:ff9b::/96', '2001:1::1/128', '2001:1::2/128', '2001:1::3/128',
+            '2001:3::/32', '2001:4:112::/48', '2001:20::/28', '2001:30::/28',
+        ])) {
             return true;
         }
 
-        return filter_var($this->value, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) !== false;
+        // Restrict native IPv6 to the currently allocated global unicast block.
+        return $this->isInRange('2000::/3')
+            && !$this->isInAnyRange(['2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20']);
     }
 
 
@@ -169,40 +189,34 @@ final readonly class IpAddress implements Stringable, JsonSerializable
     {
         [$range, $prefixRaw] = explode('/', $cidr, 2) + [1 => null];
 
-        $normalizedRange = self::normalize($range);
-
-        if ($normalizedRange === null) {
+        $rangePacked = self::pack($range);
+        if ($rangePacked === null || strlen($rangePacked) !== strlen($this->packed)) {
             return false;
         }
 
-        // Reject version mismatch (IPv4 IP vs IPv6 CIDR and vice versa)
-        if ($this->isV6() !== str_contains($normalizedRange, ':')) {
-            return false;
-        }
-
-        // No prefix means exact match.
         if ($prefixRaw === null) {
-            return $this->value === $normalizedRange;
+            return $this->packed === $rangePacked;
         }
 
-        // Strict integer check: reject '/abc', '/1foo', '/-1', '/+12', '/00', '/01'
-        if (!ctype_digit($prefixRaw) || (string)(int)$prefixRaw !== $prefixRaw) {
+        if (preg_match('/\A(?:0|[1-9][0-9]{0,2})\z/', $prefixRaw) !== 1) {
             return false;
         }
-
         $prefix = (int) $prefixRaw;
-
-        if ($this->isV4() && $prefix > 32) {
+        if ($prefix > strlen($this->packed) * 8) {
             return false;
         }
 
-        if ($this->isV6() && $prefix > 128) {
+        $fullBytes = intdiv($prefix, 8);
+        $remainder = $prefix % 8;
+        if ($fullBytes > 0 && strncmp($this->packed, $rangePacked, $fullBytes) !== 0) {
             return false;
         }
+        if ($remainder === 0) {
+            return true;
+        }
 
-        return $this->isV4()
-            ? $this->isInRangeV4($normalizedRange, $prefix)
-            : $this->isInRangeV6($normalizedRange, $prefix);
+        $mask = 0xFF << (8 - $remainder);
+        return (ord($this->packed[$fullBytes]) & $mask) === (ord($rangePacked[$fullBytes]) & $mask);
     }
 
     /**
@@ -244,13 +258,7 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      */
     public function toBinary(): string
     {
-        $packed = inet_pton($this->value);
-
-        if ($packed === false) {
-            throw new \RuntimeException("Failed to pack IP: {$this->value}");
-        }
-
-        return $packed;
+        return $this->packed;
     }
 
     /**
@@ -342,57 +350,14 @@ final readonly class IpAddress implements Stringable, JsonSerializable
         return self::fromString(inet_ntop(substr($packed, 12)));
     }
 
-    private static function normalize(string $ip): ?string
+    private static function pack(string $ip): ?string
     {
-        $packed = inet_pton($ip);
-
-        if ($packed === false) {
+        // inet_pton throws ValueError for embedded NUL bytes.
+        if (str_contains($ip, "\0")) {
             return null;
         }
 
-        $normalized = inet_ntop($packed);
-
-        return $normalized !== false ? $normalized : null;
-    }
-
-    private function isInRangeV4(string $range, int $prefix): bool
-    {
-        $ipLong    = ip2long($this->value);
-        $rangeLong = ip2long($range);
-
-        if ($ipLong === false || $rangeLong === false) {
-            return false;
-        }
-
-        $mask = $prefix === 0 ? 0 : (~0 << (32 - $prefix));
-
-        return ($ipLong & $mask) === ($rangeLong & $mask);
-    }
-
-    private function isInRangeV6(string $range, int $prefix): bool
-    {
-        $ipPacked    = inet_pton($this->value);
-        $rangePacked = inet_pton($range);
-
-        if ($ipPacked === false || $rangePacked === false) {
-            return false;
-        }
-
-        $fullBytes = (int) floor($prefix / 8);
-        $remainder = $prefix % 8;
-
-        if ($fullBytes > 0 && strncmp($ipPacked, $rangePacked, $fullBytes) !== 0) {
-            return false;
-        }
-
-        if ($remainder !== 0) {
-            $mask = 0xFF & (0xFF << (8 - $remainder));
-
-            if ((ord($ipPacked[$fullBytes]) & $mask) !== (ord($rangePacked[$fullBytes]) & $mask)) {
-                return false;
-            }
-        }
-
-        return true;
+        $packed = inet_pton($ip);
+        return $packed === false ? null : $packed;
     }
 }
