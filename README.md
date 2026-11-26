@@ -52,7 +52,7 @@ The object can detect:
 - loopback
 - link-local
 - multicast
-- public routability
+- global-unicast classification (not actual network reachability)
 
 `isPublic()` is not the inverse of `isPrivate()`. Reserved, documentation, loopback, multicast, and link-local ranges may be neither public nor private.
 
@@ -66,3 +66,5 @@ The object can detect:
 
 - `equals()` compares normalized values and does not treat IPv4 and IPv4-mapped IPv6 as equal
 - `equalsCanonical()` maps IPv4 to IPv6 first and can compare across versions
+
+IPv4-mapped IPv6 addresses use their embedded IPv4 address for classification and masking; CIDR and strict equality remain version-sensitive. `isPublic()` is not an SSRF protection mechanism: DNS resolution, address selection, redirects and network policy must also be checked.

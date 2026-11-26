@@ -6,6 +6,9 @@
     "require": {
         "php": "^8.4"
     },
+    "suggest": {
+        "ext-gmp": "Required by IpAddress::toLong()"
+    },
     "require-dev": {
         "pestphp/pest": "^4.0",
         "phpunit/phpunit": "^12.0"

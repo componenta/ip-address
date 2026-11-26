@@ -108,7 +108,7 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      */
     public function isPrivate(): bool
     {
-        return $this->isInAnyRange(self::PRIVATE_RANGES);
+        return ($this->mappedV4() ?? $this)->isInAnyRange(self::PRIVATE_RANGES);
     }
 
     /**
@@ -116,7 +116,7 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      */
     public function isLoopback(): bool
     {
-        return $this->isInAnyRange(self::LOOPBACK_RANGES);
+        return ($this->mappedV4() ?? $this)->isInAnyRange(self::LOOPBACK_RANGES);
     }
 
     /**
@@ -124,7 +124,7 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      */
     public function isLinkLocal(): bool
     {
-        return $this->isInAnyRange(self::LINK_LOCAL_RANGES);
+        return ($this->mappedV4() ?? $this)->isInAnyRange(self::LINK_LOCAL_RANGES);
     }
 
     /**
@@ -132,25 +132,29 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      */
     public function isMulticast(): bool
     {
-        return $this->isInAnyRange(self::MULTICAST_RANGES);
+        return ($this->mappedV4() ?? $this)->isInAnyRange(self::MULTICAST_RANGES);
     }
 
     /**
-     * Returns true if the address is publicly routable.
-     * Uses FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE to correctly
-     * exclude carrier-grade NAT, documentation, benchmarking and future-use ranges
-     * (100.64.0.0/10, 192.0.2.0/24, 198.18.0.0/15, 240.0.0.0/4, 2001:db8::/32, etc.)
-     *
-     * Note: isPublic() covers a broader set of exclusions than isPrivate().
-     * Loopback (127.0.0.1) returns false for both; they are not symmetric opposites.
+     * Tests global-unicast classification, not actual network reachability.
+     * IPv4-mapped IPv6 addresses are classified using their embedded IPv4 address.
      */
     public function isPublic(): bool
     {
-        return filter_var(
-            $this->value,
-            FILTER_VALIDATE_IP,
-            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE,
-        ) !== false;
+        if (($mapped = $this->mappedV4()) !== null) {
+            return $mapped->isPublic();
+        }
+
+        if ($this->isMulticast() || $this->isInAnyRange(['3fff::/20', '5f00::/16'])) {
+            return false;
+        }
+
+        // More-specific globally reachable IANA assignments inside 192.0.0.0/24.
+        if ($this->isV4() && in_array($this->value, ['192.0.0.9', '192.0.0.10'], true)) {
+            return true;
+        }
+
+        return filter_var($this->value, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) !== false;
     }
 
 
@@ -276,6 +280,10 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      */
     public function masked(): string
     {
+        if (($mapped = $this->mappedV4()) !== null) {
+            return '::ffff:' . $mapped->masked();
+        }
+
         if ($this->isV4()) {
             $parts    = explode('.', $this->value);
             $parts[3] = '***';
@@ -319,6 +327,20 @@ final readonly class IpAddress implements Stringable, JsonSerializable
         return $this->value;
     }
 
+
+    private function mappedV4(): ?self
+    {
+        if (!$this->isV6()) {
+            return null;
+        }
+
+        $packed = $this->toBinary();
+        if (substr($packed, 0, 12) !== str_repeat("\0", 10) . "\xff\xff") {
+            return null;
+        }
+
+        return self::fromString(inet_ntop(substr($packed, 12)));
+    }
 
     private static function normalize(string $ip): ?string
     {

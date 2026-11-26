@@ -32,3 +32,30 @@ it('rejects invalid addresses and offers nullable construction', function (): vo
         ->and(IpAddress::tryFromString('not-an-ip'))->toBeNull()
         ->and(IpAddress::isValid('8.8.8.8'))->toBeTrue();
 });
+
+
+it('rejects non-global unicast and multicast addresses', function (string $ip): void {
+    expect(IpAddress::fromString($ip)->isPublic())->toBeFalse();
+})->with(['0.0.0.0', '100.64.0.1', '192.0.2.1', '198.18.0.1', '224.0.0.1', '240.0.0.1', '::1', '::ffff:127.0.0.1', '2001:db8::1', '3fff::1', '5f00::1', 'ff02::1']);
+
+it('recognizes ordinary global addresses', function (string $ip): void {
+    expect(IpAddress::fromString($ip)->isPublic())->toBeTrue();
+})->with(['8.8.8.8', '2001:4860::1', '192.0.0.9', '192.0.0.10']);
+
+it('classifies mapped IPv4 addresses consistently without changing their version', function (): void {
+    $ip = IpAddress::fromString('::ffff:127.0.0.1');
+    expect($ip->isV6())->toBeTrue()
+        ->and($ip->isLoopback())->toBeTrue()
+        ->and($ip->isPublic())->toBeFalse()
+        ->and($ip->isInRange('127.0.0.0/8'))->toBeFalse()
+        ->and($ip->masked())->toBe('::ffff:127.0.0.***');
+});
+
+it('checks exact and partial byte CIDR boundaries', function (): void {
+    expect(IpAddress::fromString('192.168.1.127')->isInRange('192.168.1.0/25'))->toBeTrue()
+        ->and(IpAddress::fromString('192.168.1.128')->isInRange('192.168.1.0/25'))->toBeFalse()
+        ->and(IpAddress::fromString('2001:db8:8000::')->isInRange('2001:db8::/33'))->toBeFalse()
+        ->and(IpAddress::fromString('2001:db8:7fff::')->isInRange('2001:db8::/33'))->toBeTrue()
+        ->and(IpAddress::fromString('::1')->isInRange('::/0'))->toBeTrue()
+        ->and(IpAddress::fromString('::1')->isInRange('::/129'))->toBeFalse();
+});
