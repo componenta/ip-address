@@ -99,3 +99,30 @@ it('converts complete IPv4 and IPv6 addresses to exact unsigned decimal strings 
     ['ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', '340282366920938463463374607431768211455'],
     ['2001:db8::1', '42540766411282592856903984951653826561'],
 ]);
+
+it('matches every CIDR prefix length against an independent bit string oracle', function (): void {
+    $toBits = static fn(string $packed): string => implode('', array_map(
+        static fn(string $byte): string => str_pad(decbin(ord($byte)), 8, '0', STR_PAD_LEFT),
+        str_split($packed),
+    ));
+
+    foreach ([4, 16] as $length) {
+        for ($i = 0; $i < 16; ++$i) {
+            $packed = substr(hash('sha256', "address:$length:$i", true), 0, $length);
+            $other = substr(hash('sha256', "network:$length:$i", true), 0, $length);
+            $address = IpAddress::fromString(inet_ntop($packed));
+            $addressBits = $toBits($packed);
+
+            expect($address->toBinary())->toBe($packed);
+
+            foreach ([$packed, $other] as $network) {
+                $networkBits = $toBits($network);
+                $networkText = inet_ntop($network);
+                for ($prefix = 0; $prefix <= $length * 8; ++$prefix) {
+                    $expected = substr($addressBits, 0, $prefix) === substr($networkBits, 0, $prefix);
+                    expect($address->isInRange($networkText . '/' . $prefix))->toBe($expected);
+                }
+            }
+        }
+    }
+});
