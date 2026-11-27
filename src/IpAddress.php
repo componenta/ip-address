@@ -253,8 +253,6 @@ final readonly class IpAddress implements Stringable, JsonSerializable
     /**
      * Returns packed binary representation (suitable for storage and sorting).
      * IPv4 -> 4 bytes, IPv6 -> 16 bytes.
-     *
-     * @throws \RuntimeException If the normalized address cannot be packed.
      */
     public function toBinary(): string
     {
@@ -262,22 +260,33 @@ final readonly class IpAddress implements Stringable, JsonSerializable
     }
 
     /**
-     * Returns numeric string representation.
-     * Uses GMP to correctly handle 128-bit IPv6 numbers.
-     *
-     * Requires the GMP extension (php-gmp).
-     *
-     * @throws \RuntimeException If the GMP extension is unavailable.
+     * Returns the unsigned decimal value of the complete address.
+     * Works for IPv4 and IPv6 without floating-point arithmetic or GMP.
      */
     public function toLong(): string
     {
-        if (!function_exists('gmp_init')) {
-            throw new \RuntimeException(
-                'The GMP extension is required for numeric IP conversion (php-gmp).'
-            );
+        // Little-endian base-10^6 limbs. A limb multiplied by 256 plus
+        // carry is at most 255,999,999, including on 32-bit PHP.
+        $limbs = [0];
+        $base = 1_000_000;
+        for ($i = 0, $length = strlen($this->packed); $i < $length; ++$i) {
+            $carry = ord($this->packed[$i]);
+            foreach ($limbs as $j => $limb) {
+                $value = $limb * 256 + $carry;
+                $limbs[$j] = $value % $base;
+                $carry = intdiv($value, $base);
+            }
+            if ($carry !== 0) {
+                $limbs[] = $carry;
+            }
         }
 
-        return gmp_strval(gmp_init(bin2hex($this->toBinary()), 16));
+        $result = (string) array_pop($limbs);
+        while ($limbs !== []) {
+            $result .= str_pad((string) array_pop($limbs), 6, '0', STR_PAD_LEFT);
+        }
+
+        return $result;
     }
 
 

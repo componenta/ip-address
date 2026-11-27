@@ -79,3 +79,23 @@ it('rejects NUL bytes consistently in all input paths', function (): void {
         ->and(IpAddress::isValidV4($bad))->toBeFalse()
         ->and(IpAddress::fromString('127.0.0.1')->isInRange($bad))->toBeFalse();
 });
+
+it('converts complete IPv4 and IPv6 addresses to exact unsigned decimal strings without GMP', function (string $ip, string $expected): void {
+    expect(IpAddress::fromString($ip)->toLong())->toBe($expected);
+})->with([
+    ['0.0.0.0', '0'],
+    ['0.0.0.1', '1'],
+    ['0.15.66.64', '1000000'],
+    ['127.255.255.255', '2147483647'],
+    ['128.0.0.0', '2147483648'],
+    ['255.255.255.255', '4294967295'],
+    ['::', '0'],
+    ['::1', '1'],
+    ['::ffff:192.0.2.1', '281473902969345'],
+    ['::ffff:255.255.255.255', '281474976710655'],
+    ['::ffff:ffff:ffff:ffff', '18446744073709551615'],
+    ['0:0:0:1::', '18446744073709551616'],
+    ['8000::', '170141183460469231731687303715884105728'],
+    ['ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', '340282366920938463463374607431768211455'],
+    ['2001:db8::1', '42540766411282592856903984951653826561'],
+]);

@@ -60,7 +60,7 @@ The object can detect:
 
 `isInRange()` returns `false` for invalid CIDR input, invalid prefix, or IP version mismatch.
 
-`toBinary()` returns packed binary form. `toLong()` returns a numeric string and requires the GMP extension for IPv6-safe conversion.
+`toBinary()` returns packed binary form. `toLong()` returns the exact unsigned decimal string for the complete IPv4 or IPv6 address, without GMP or floating-point arithmetic. Mapped IPv6 addresses retain their full 128-bit numeric value.
 
 ## Equality
 
