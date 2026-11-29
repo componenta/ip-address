@@ -68,8 +68,12 @@ final readonly class IpNetwork implements Stringable, JsonSerializable
     public function contains(IpAddress|string $address): bool
     {
         $packed = $address instanceof IpAddress ? $address->toBinary() : IpBinary::pack($address);
+        // The network's canonical address and full mask were prepared once.
+        // Check the family before bitwise operations (PHP truncates '&' to the
+        // shorter string), then compare in constant bounded work.
         return $packed !== null
-            && IpBinary::matches($packed, $this->networkAddress->toBinary(), $this->prefixLength);
+            && strlen($packed) === strlen($this->mask)
+            && ($packed & $this->mask) === $this->networkAddress->toBinary();
     }
 
     /** Whether every address in the other network belongs to this network. */

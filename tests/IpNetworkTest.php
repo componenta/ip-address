@@ -249,3 +249,58 @@ it('rejects oversized network input while accepting maximum-length IPv6 CIDR tex
             ->and($address->isInRange($input))->toBeFalse();
     }
 });
+
+
+it('matches inclusive endpoints and rejects single-bit neighbors for every prefix', function (): void {
+    foreach ([4, 16] as $size) {
+        $width = $size * 8;
+        foreach (["\0", "\xff", "\xaa", "\x55"] as $byte) {
+            $original = IpAddress::fromBinary(str_repeat($byte, $size));
+
+            for ($prefix = 0; $prefix <= $width; ++$prefix) {
+                $network = IpNetwork::fromAddress($original, $prefix);
+                $lower = $network->networkAddress;
+                $upper = $network->lastAddress();
+                expect($network->contains($original))->toBeTrue()
+                    ->and($network->contains($lower))->toBeTrue()
+                    ->and($network->contains($upper))->toBeTrue()
+                    ->and($network->contains($lower->value))->toBeTrue()
+                    ->and($network->contains($upper->value))->toBeTrue()
+                    ->and($original->isInRange((string) $network))->toBeTrue()
+                    ->and($network->containsNetwork(IpNetwork::fromAddress($upper, $width)))->toBeTrue();
+
+                if ($prefix === 0) {
+                    continue;
+                }
+
+                // Flip the last bit of the prefix, not a host bit.
+                $neighbor = $lower->toBinary();
+                $index = intdiv($prefix - 1, 8);
+                $neighbor[$index] = chr(ord($neighbor[$index]) ^ (1 << (7 - (($prefix - 1) % 8))));
+                $neighborAddress = IpAddress::fromBinary($neighbor);
+                $neighborNetwork = IpNetwork::fromAddress($neighborAddress, $prefix);
+                expect($network->contains($neighborAddress))->toBeFalse()
+                    ->and($network->contains($neighborAddress->value))->toBeFalse()
+                    ->and($neighborAddress->isInRange((string) $network))->toBeFalse()
+                    ->and($network->containsNetwork($neighborNetwork))->toBeFalse()
+                    ->and($network->overlaps($neighborNetwork))->toBeFalse();
+            }
+        }
+    }
+});
+
+it('rejects malformed native serialized networks and preserves initialized readonly state', function (): void {
+    $class = IpNetwork::class;
+    $encode = static fn (array $properties): string =>
+        'O:' . strlen($class) . ':"' . $class . '":' . substr(serialize($properties), 2);
+
+    foreach ([[], ['cidr' => null], ['cidr' => '192.0.2.1/33'], ['cidr' => '::/129'], ['cidr' => "::/0\0"], ['cidr' => '::/0', 'version' => IpVersion::V4]] as $properties) {
+        expect(fn () => unserialize($encode($properties)))->toThrow(InvalidArgumentException::class);
+    }
+
+    $network = IpNetwork::fromString('192.0.2.123/24');
+    expect(fn () => $network->__unserialize(['cidr' => '::/0']))->toThrow(\Error::class)
+        ->and((string) $network)->toBe('192.0.2.0/24')
+        ->and($network->contains('192.0.2.255'))->toBeTrue()
+        ->and($network->contains('::1'))->toBeFalse();
+});
