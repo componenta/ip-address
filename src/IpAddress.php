@@ -362,7 +362,11 @@ final readonly class IpAddress implements Stringable, JsonSerializable
     }
 
 
-    private function mappedV4(): ?self
+    /**
+     * Return the embedded IPv4 address of an IPv4-mapped IPv6 address.
+     * Return null for native IPv4 or non-mapped IPv6; the address is not modified.
+     */
+    public function mappedV4(): ?self
     {
         if (!$this->isV6()) {
             return null;
@@ -373,6 +377,6 @@ final readonly class IpAddress implements Stringable, JsonSerializable
             return null;
         }
 
-        return self::fromString(inet_ntop(substr($packed, 12)));
+        return self::fromBinary(substr($packed, 12));
     }
 }

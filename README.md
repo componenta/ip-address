@@ -104,3 +104,5 @@ IPv4-mapped IPv6 remains IPv6. Network membership never silently maps addresses 
 Native PHP serialization of `IpAddress` retains the existing wire representation. Deserialization validates the address family and any stored packed bytes against the textual address; legacy value/version-only payloads are also supported. Invalid or inconsistent state is rejected.
 
 Invalid address exceptions do not reproduce oversized or non-printable input in their messages. Short printable ASCII diagnostics and the empty-address diagnostic are retained. This is not a guarantee that application exception traces or input logging are redacted.
+
+`IpAddress::mappedV4(): ?IpAddress` extracts the embedded IPv4 value of an IPv4-mapped IPv6 address, or returns `null` for native IPv4 and all other IPv6 addresses. This is explicit conversion; `IpNetwork::contains()` still distinguishes address families.

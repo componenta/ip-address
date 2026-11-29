@@ -304,3 +304,24 @@ it('rejects malformed native serialized networks and preserves initialized reado
         ->and($network->contains('192.0.2.255'))->toBeTrue()
         ->and($network->contains('::1'))->toBeFalse();
 });
+
+
+it('extracts only IPv4-mapped IPv6 addresses without changing network membership semantics', function (): void {
+    foreach (['::ffff:192.0.2.1', '::FFFF:c000:201', '0:0:0:0:0:ffff:c000:201'] as $text) {
+        $mapped = IpAddress::fromString($text);
+        $embedded = $mapped->mappedV4();
+        expect($embedded)->toBeInstanceOf(IpAddress::class)
+            ->and($embedded->value)->toBe('192.0.2.1')
+            ->and($embedded->version)->toBe(IpVersion::V4)
+            ->and($mapped->version)->toBe(IpVersion::V6)
+            ->and(IpNetwork::fromString('192.0.2.0/24')->contains($mapped))->toBeFalse()
+            ->and(IpNetwork::fromString('192.0.2.0/24')->contains($embedded))->toBeTrue();
+    }
+
+    foreach (['192.0.2.1', '::192.0.2.1', '::fffe:c000:201', '64:ff9b::c000:201', '::', '::1'] as $text) {
+        expect(IpAddress::fromString($text)->mappedV4())->toBeNull();
+    }
+
+    expect(IpAddress::fromString('::ffff:0.0.0.0')->mappedV4()?->value)->toBe('0.0.0.0')
+        ->and(IpAddress::fromString('::ffff:255.255.255.255')->mappedV4()?->value)->toBe('255.255.255.255');
+});
