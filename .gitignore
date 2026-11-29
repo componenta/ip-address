@@ -2,3 +2,7 @@
 /.phpunit.cache/
 /composer.lock
 /phpunit.xml
+
+/coverage/
+/mutation-report.txt
+/.pest/

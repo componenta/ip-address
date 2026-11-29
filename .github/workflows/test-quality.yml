@@ -1,0 +1,77 @@
+name: Test Quality
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'composer.json'
+      - 'phpunit.xml.dist'
+      - '.github/workflows/test-quality.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: Coverage PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: xdebug
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+      - name: Measure line, branch and path coverage
+        env:
+          XDEBUG_MODE: coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          vendor/bin/pest --configuration phpunit.xml.dist --coverage --min=95 --path-coverage --coverage-text=coverage/summary.txt --coverage-clover=coverage/clover.xml --coverage-html=coverage/html
+          cat coverage/summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-php-${{ matrix.php }}
+          path: coverage/
+          if-no-files-found: error
+
+  mutation:
+    name: Mutation PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: pcov
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+      - name: Measure all source mutations, including uncovered lines
+        shell: bash
+        run: |
+          set -euo pipefail
+          vendor/bin/pest --configuration phpunit.xml.dist --mutate --everything --parallel --min=80 2>&1 | tee mutation-report.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-php-${{ matrix.php }}
+          path: mutation-report.txt
+          if-no-files-found: error

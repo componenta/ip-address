@@ -26,6 +26,8 @@ jobs:
           coverage: none
           tools: composer:v2
       - run: composer validate --strict
-      - run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - run: find src tests benchmarks -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: composer install --no-interaction --prefer-dist
       - run: vendor/bin/pest --configuration phpunit.xml.dist
+      - run: vendor/bin/pest --configuration phpunit.xml.dist --order-by=random --random-order-seed=20261129
+      - run: vendor/bin/pest --configuration phpunit.xml.dist --reverse-order
