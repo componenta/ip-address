@@ -1,0 +1,64 @@
+name: CIDR Benchmarks
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'benchmarks/**'
+      - 'composer.json'
+      - 'phpbench.json.dist'
+      - '.github/workflows/benchmarks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+      - name: Compare the same address subjects with the pre-network revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/ip-address-baseline"
+          git worktree add --detach "$baseline" 22e36f8e821885a62d2bfe7a214df1fe7b8a03ac
+          mkdir -p "$baseline/benchmarks"
+          cp composer.json composer.lock phpbench.json.dist "$baseline/"
+          cp benchmarks/IpAddressBench.php "$baseline/benchmarks/"
+          (cd "$baseline" && composer install --no-interaction --prefer-dist && vendor/bin/phpbench run --report=aggregate) | tee address-baseline.txt
+          vendor/bin/phpbench run benchmarks/IpAddressBench.php --report=aggregate | tee address-candidate.txt
+      - name: Compare prepared network membership before and after mask reuse
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/ip-network-baseline"
+          git worktree add --detach "$baseline" 630ffb404ef0516f96ea24b86c802f4d7ddef943
+          mkdir -p "$baseline/benchmarks"
+          cp composer.json composer.lock phpbench.json.dist "$baseline/"
+          cp benchmarks/IpNetworkBench.php "$baseline/benchmarks/"
+          (cd "$baseline" && composer install --no-interaction --prefer-dist && vendor/bin/phpbench run --report=aggregate) | tee network-baseline.txt
+          vendor/bin/phpbench run benchmarks/IpNetworkBench.php --report=aggregate | tee network-candidate.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cidr-benchmarks-php-${{ matrix.php }}
+          path: |
+            address-baseline.txt
+            address-candidate.txt
+            network-baseline.txt
+            network-candidate.txt

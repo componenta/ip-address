@@ -8,6 +8,7 @@
     },
     "require-dev": {
         "pestphp/pest": "^4.0",
+        "phpbench/phpbench": "^1.7",
         "phpunit/phpunit": "^12.0"
     },
     "autoload": {
@@ -19,6 +20,10 @@
         "psr-4": {
             "Componenta\\Stdlib\\Tests\\": "tests/"
         }
+    },
+    "scripts": {
+        "test": "@php vendor/bin/pest --configuration phpunit.xml.dist",
+        "bench": "@php vendor/bin/phpbench run --report=aggregate"
     },
     "config": {
         "sort-packages": true,
