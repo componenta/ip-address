@@ -59,7 +59,13 @@ final readonly class IpAddress implements Stringable, JsonSerializable
         $packed = IpBinary::pack($ip);
 
         if ($packed === null) {
-            throw new InvalidArgumentException("Invalid IP address: {$ip}");
+            // Preserve the ordinary diagnostic, but never reflect unbounded,
+            // binary or control-containing input into an exception message.
+            if (strlen($ip) <= 45 && preg_match('/\A[\x20-\x7e]+\z/', $ip) === 1) {
+                throw new InvalidArgumentException("Invalid IP address: {$ip}");
+            }
+
+            throw new InvalidArgumentException('Invalid IP address.');
         }
 
         return new self($packed);

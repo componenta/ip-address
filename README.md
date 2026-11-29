@@ -102,3 +102,5 @@ String and JSON representations use canonical CIDR notation, always including th
 IPv4-mapped IPv6 remains IPv6. Network membership never silently maps addresses across families. Consumers such as trusted-proxy middleware must define their own explicit mapping policy. This object does not determine address reachability, trust, broadcast usability or usable host count. The full IPv6 space (::/0) contains exactly 340282366920938463463374607431768211456 addresses.
 
 Native PHP serialization of `IpAddress` retains the existing wire representation. Deserialization validates the address family and any stored packed bytes against the textual address; legacy value/version-only payloads are also supported. Invalid or inconsistent state is rejected.
+
+Invalid address exceptions do not reproduce oversized or non-printable input in their messages. Short printable ASCII diagnostics and the empty-address diagnostic are retained. This is not a guarantee that application exception traces or input logging are redacted.

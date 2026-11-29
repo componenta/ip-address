@@ -187,15 +187,22 @@ it('allows only ordinary surrounding spaces in address factories and validators'
 ]);
 
 it('does not reflect oversized or control-containing input in address exceptions', function (string $input): void {
-    expect(fn () => IpAddress::fromString($input))
-        ->toThrow(InvalidArgumentException::class, 'Invalid IP address.');
-    expect(IpAddress::tryFromString($input))->toBeNull();
+    try {
+        IpAddress::fromString($input);
+    } catch (InvalidArgumentException $error) {
+        expect($error->getMessage())->toBe('Invalid IP address.')
+            ->and(IpAddress::tryFromString($input))->toBeNull();
+        return;
+    }
+
+    $this->fail('An invalid IP address must be rejected.');
 })->with([
     'oversized' => [str_repeat('f', 100000)],
     'newline' => ["192.0.2.1\nunexpected"],
     'NUL' => ["192.0.2.1\0"],
     'escape' => ["\x1b[31m"],
     'DEL' => ["192.0.2.1\x7f"],
+    'non-ASCII' => ["192.0.2.1\xff"],
 ]);
 
 it('keeps the distinct empty and ordinary invalid address diagnostics', function (): void {
