@@ -1,6 +1,6 @@
 # Componenta IP Address
 
-IPv4/IPv6 value object with validation, normalization, classification, CIDR checks, masking, binary conversion, and JSON/string serialization.
+IPv4/IPv6 address and CIDR network value objects with validation, normalization, classification, CIDR checks, masking, binary conversion, and JSON/string serialization.
 
 Use it for request metadata, access rules, audit logs, and infrastructure code that should not pass raw IP strings around.
 
@@ -58,9 +58,9 @@ The object can detect:
 
 ## CIDR And Conversion
 
-`isInRange()` returns `false` for invalid CIDR input, invalid prefix, or IP version mismatch.
+`isInRange(string|IpNetwork $cidr): bool` returns `false` for invalid CIDR input, invalid prefix, or IP version mismatch. `isInAnyRange(array $cidrs): bool` accepts both CIDR strings and prepared `IpNetwork` objects.
 
-`toBinary()` returns packed binary form. `toLong()` returns the exact unsigned decimal string for the complete IPv4 or IPv6 address, without GMP or floating-point arithmetic. Mapped IPv6 addresses retain their full 128-bit numeric value.
+`toBinary()` returns packed binary form. `IpAddress::fromBinary(string $packed): IpAddress` constructs an address from exactly 4 or 16 bytes. `toLong()` returns the exact unsigned decimal string for the complete IPv4 or IPv6 address, without GMP or floating-point arithmetic. Mapped IPv6 addresses retain their full 128-bit numeric value.
 
 ## Equality
 
@@ -70,3 +70,33 @@ The object can detect:
 IPv4-mapped IPv6 addresses use their embedded IPv4 address for classification and masking; CIDR and strict equality remain version-sensitive. `isPublic()` is not an SSRF protection mechanism: DNS resolution, address selection, redirects and network policy must also be checked.
 
 Global-unicast classification follows the IANA IPv4 and IPv6 special-purpose registries (2025-10-09 snapshot); deprecated or indeterminate special ranges are not global, and native IPv6 is conservatively restricted to 2000::/3 plus explicitly global special assignments. The policy requires review when the registries change. See https://www.iana.org/assignments/iana-ipv4-special-registry and https://www.iana.org/assignments/iana-ipv6-special-registry.
+
+## IP networks
+
+`IpNetwork` is an immutable CIDR value. The constructor factories clear host bits, so `192.0.2.123/24` becomes `192.0.2.0/24`. A bare address means a single-host network. String parsing is strict: whitespace, zone IDs, leading-zero prefixes, signs and out-of-range prefixes are rejected.
+
+Read-only properties:
+
+| Property | Meaning |
+|---|---|
+| `networkAddress: IpAddress` | Canonical network address (inclusive lower endpoint). |
+| `prefixLength: int` | 0–32 for IPv4; 0–128 for IPv6. |
+| `version: IpVersion` | Address family. |
+
+| Method | Contract |
+|---|---|
+| `fromString(string $cidr): IpNetwork` | Parse CIDR or a host address; throws InvalidArgumentException on invalid input. |
+| `tryFromString(string $cidr): ?IpNetwork` | Nullable construction. |
+| `isValid(string $cidr): bool` | Check the same grammar without constructing an object. |
+| `fromAddress(IpAddress $address, int $prefixLength): IpNetwork` | Construct from an address and an explicit valid prefix. |
+| `contains(IpAddress\|string $address): bool` | Test address membership; invalid strings and different address families return false. |
+| `containsNetwork(IpNetwork $other): bool` | Test whether the entire other network is contained. |
+| `overlaps(IpNetwork $other): bool` | Test whether networks share any address. |
+| `lastAddress(): IpAddress` | Inclusive upper endpoint; not an IPv6 broadcast address. |
+| `netmask(): IpAddress` | Contiguous network mask in the same address family. |
+| `addressCount(): string` | Exact total address count, including both endpoints; no enumeration, GMP or floating-point arithmetic. |
+| `equals(IpNetwork $other): bool` | Strict equality of canonical network and prefix. |
+
+String and JSON representations use canonical CIDR notation, always including the prefix. PHP serialization restores the same validated representation.
+
+IPv4-mapped IPv6 remains IPv6. Network membership never silently maps addresses across families. Consumers such as trusted-proxy middleware must define their own explicit mapping policy. This object does not determine address reachability, trust, broadcast usability or usable host count. The full IPv6 space (::/0) contains exactly 340282366920938463463374607431768211456 addresses.

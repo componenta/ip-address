@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib;
 
+use Componenta\Stdlib\Internal\IpBinary;
 use InvalidArgumentException;
 use JsonSerializable;
 use Stringable;
@@ -55,10 +56,20 @@ final readonly class IpAddress implements Stringable, JsonSerializable
             throw new InvalidArgumentException('IP address cannot be empty');
         }
 
-        $packed = self::pack($ip);
+        $packed = IpBinary::pack($ip);
 
         if ($packed === null) {
             throw new InvalidArgumentException("Invalid IP address: {$ip}");
+        }
+
+        return self::fromBinary($packed);
+    }
+
+    /** @throws InvalidArgumentException If the packed address is not 4 or 16 bytes. */
+    public static function fromBinary(string $packed): self
+    {
+        if (strlen($packed) !== 4 && strlen($packed) !== 16) {
+            throw new InvalidArgumentException('Packed IP address must contain 4 or 16 bytes.');
         }
 
         return new self(inet_ntop($packed), $packed);
@@ -76,18 +87,18 @@ final readonly class IpAddress implements Stringable, JsonSerializable
 
     public static function isValid(string $ip): bool
     {
-        return self::pack(trim($ip, ' ')) !== null;
+        return IpBinary::pack(trim($ip, ' ')) !== null;
     }
 
     public static function isValidV4(string $ip): bool
     {
-        $packed = self::pack(trim($ip, ' '));
+        $packed = IpBinary::pack(trim($ip, ' '));
         return $packed !== null && strlen($packed) === 4;
     }
 
     public static function isValidV6(string $ip): bool
     {
-        $packed = self::pack(trim($ip, ' '));
+        $packed = IpBinary::pack(trim($ip, ' '));
         return $packed !== null && strlen($packed) === 16;
     }
 
@@ -185,42 +196,18 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      * Example: $ip->isInRange('192.168.1.0/24')
      *          $ip->isInRange('2001:db8::/32')
      */
-    public function isInRange(string $cidr): bool
+    public function isInRange(string|IpNetwork $cidr): bool
     {
-        [$range, $prefixRaw] = explode('/', $cidr, 2) + [1 => null];
-
-        $rangePacked = self::pack($range);
-        if ($rangePacked === null || strlen($rangePacked) !== strlen($this->packed)) {
-            return false;
+        if ($cidr instanceof IpNetwork) {
+            return $cidr->contains($this);
         }
 
-        if ($prefixRaw === null) {
-            return $this->packed === $rangePacked;
-        }
-
-        if (preg_match('/\A(?:0|[1-9][0-9]{0,2})\z/', $prefixRaw) !== 1) {
-            return false;
-        }
-        $prefix = (int) $prefixRaw;
-        if ($prefix > strlen($this->packed) * 8) {
-            return false;
-        }
-
-        $fullBytes = intdiv($prefix, 8);
-        $remainder = $prefix % 8;
-        if ($fullBytes > 0 && strncmp($this->packed, $rangePacked, $fullBytes) !== 0) {
-            return false;
-        }
-        if ($remainder === 0) {
-            return true;
-        }
-
-        $mask = 0xFF << (8 - $remainder);
-        return (ord($this->packed[$fullBytes]) & $mask) === (ord($rangePacked[$fullBytes]) & $mask);
+        $parsed = IpBinary::parseCidr($cidr);
+        return $parsed !== null && IpBinary::matches($this->packed, $parsed[0], $parsed[1]);
     }
 
     /**
-     * @param string[] $cidrs
+     * @param array<string|IpNetwork> $cidrs
      */
     public function isInAnyRange(array $cidrs): bool
     {
@@ -265,28 +252,7 @@ final readonly class IpAddress implements Stringable, JsonSerializable
      */
     public function toLong(): string
     {
-        // Little-endian base-10^6 limbs. A limb multiplied by 256 plus
-        // carry is at most 255,999,999, including on 32-bit PHP.
-        $limbs = [0];
-        $base = 1_000_000;
-        for ($i = 0, $length = strlen($this->packed); $i < $length; ++$i) {
-            $carry = ord($this->packed[$i]);
-            foreach ($limbs as $j => $limb) {
-                $value = $limb * 256 + $carry;
-                $limbs[$j] = $value % $base;
-                $carry = intdiv($value, $base);
-            }
-            if ($carry !== 0) {
-                $limbs[] = $carry;
-            }
-        }
-
-        $result = (string) array_pop($limbs);
-        while ($limbs !== []) {
-            $result .= str_pad((string) array_pop($limbs), 6, '0', STR_PAD_LEFT);
-        }
-
-        return $result;
+        return IpBinary::toDecimal($this->packed);
     }
 
 
@@ -357,16 +323,5 @@ final readonly class IpAddress implements Stringable, JsonSerializable
         }
 
         return self::fromString(inet_ntop(substr($packed, 12)));
-    }
-
-    private static function pack(string $ip): ?string
-    {
-        // inet_pton throws ValueError for embedded NUL bytes.
-        if (str_contains($ip, "\0")) {
-            return null;
-        }
-
-        $packed = inet_pton($ip);
-        return $packed === false ? null : $packed;
     }
 }

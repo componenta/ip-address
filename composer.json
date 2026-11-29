@@ -1,6 +1,6 @@
 {
     "name": "componenta/ip-address",
-    "description": "IP address value object",
+    "description": "IPv4/IPv6 address and CIDR network value objects",
     "type": "library",
     "license": "MIT",
     "require": {
