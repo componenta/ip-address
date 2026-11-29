@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'tools/check-classification-mutations.py'
       - 'composer.json'
       - 'phpunit.xml.dist'
       - '.github/workflows/test-quality.yml'
@@ -64,6 +65,8 @@ jobs:
           coverage: pcov
           tools: composer:v2
       - run: composer install --no-interaction --prefer-dist
+      - name: Check classification constant mutations
+        run: python3 tools/check-classification-mutations.py
       - name: Measure all source mutations, including uncovered lines
         shell: bash
         run: |

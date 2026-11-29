@@ -51,7 +51,7 @@ it('rejects malformed address syntax through every public parser', function (str
     'tab' => ["\t192.0.2.1"],
     'newline' => ["::1\n"],
     'NUL-prefix' => ["\0::1"],
-    'NUL-middle' => ["::\01"],
+    'NUL-middle' => ["::\0" . "1"],
     'IPv4-leading-zero' => ['192.000.2.1'],
     'IPv4-short' => ['127.1'],
     'IPv4-integer' => ['2130706433'],
@@ -170,3 +170,35 @@ it('preserves the documented masking and string conversion of both families', fu
     ['2001:db8:1:2:3:4:5:abcd', '2001:db8:1:2:3:4:5:****'],
     ['::ffff:192.0.2.123', '::ffff:192.0.2.***'],
 ]);
+
+
+it('allows only ordinary surrounding spaces in address factories and validators', function (string $input, string $expected, bool $v4): void {
+    $ip = IpAddress::fromString($input);
+    expect($ip->value)->toBe($expected)
+        ->and(IpAddress::tryFromString($input)?->equals($ip))->toBeTrue()
+        ->and(IpAddress::isValid($input))->toBeTrue()
+        ->and(IpAddress::isValidV4($input))->toBe($v4)
+        ->and(IpAddress::isValidV6($input))->toBe(!$v4)
+        ->and(IpNetwork::isValid($input))->toBeFalse()
+        ->and($ip->isInRange($input))->toBeFalse();
+})->with([
+    'IPv4' => [' 192.0.2.1 ', '192.0.2.1', true],
+    'IPv6' => [' 2001:DB8::1 ', '2001:db8::1', false],
+]);
+
+it('does not reflect oversized or control-containing input in address exceptions', function (string $input): void {
+    expect(fn () => IpAddress::fromString($input))
+        ->toThrow(InvalidArgumentException::class, 'Invalid IP address.');
+    expect(IpAddress::tryFromString($input))->toBeNull();
+})->with([
+    'oversized' => [str_repeat('f', 100000)],
+    'newline' => ["192.0.2.1\nunexpected"],
+    'NUL' => ["192.0.2.1\0"],
+    'escape' => ["\x1b[31m"],
+    'DEL' => ["192.0.2.1\x7f"],
+]);
+
+it('keeps the distinct empty and ordinary invalid address diagnostics', function (): void {
+    expect(fn () => IpAddress::fromString('   '))->toThrow(InvalidArgumentException::class, 'IP address cannot be empty')
+        ->and(fn () => IpAddress::fromString('not-an-ip'))->toThrow(InvalidArgumentException::class, 'Invalid IP address: not-an-ip');
+});
