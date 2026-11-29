@@ -126,3 +126,66 @@ it('matches every CIDR prefix length against an independent bit string oracle', 
         }
     }
 });
+
+
+it('restores both native serialized address formats and preserves the current wire representation', function (): void {
+    $class = IpAddress::class;
+    $packedKey = "\0" . $class . "\0packed";
+    $encode = static function (array $properties) use ($class): string {
+        return 'O:' . strlen($class) . ':"' . $class . '":' . substr(serialize($properties), 2);
+    };
+
+    foreach (['192.0.2.123', '2001:db8::123', '::ffff:192.0.2.123'] as $text) {
+        $address = IpAddress::fromString($text);
+        $legacy = ['version' => $address->version, 'value' => $address->value];
+        $current = ['version' => $address->version, $packedKey => $address->toBinary(), 'value' => $address->value];
+
+        expect(serialize($address))->toBe($encode($current));
+        foreach ([$legacy, $current] as $properties) {
+            $restored = unserialize($encode($properties));
+            expect($restored)->toBeInstanceOf(IpAddress::class)
+                ->and($restored->equals($address))->toBeTrue()
+                ->and($restored->toBinary())->toBe($address->toBinary())
+                ->and($restored->version)->toBe($address->version)
+                ->and($restored->isPublic())->toBe($address->isPublic());
+        }
+    }
+});
+
+it('rejects inconsistent and malformed serialized address state before using it', function (): void {
+    $class = IpAddress::class;
+    $packedKey = "\0" . $class . "\0packed";
+    $valid = ['value' => '192.0.2.1', 'version' => IpVersion::V4, $packedKey => inet_pton('192.0.2.1')];
+    $encode = static fn (array $properties): string =>
+        'O:' . strlen($class) . ':"' . $class . '":' . substr(serialize($properties), 2);
+
+    foreach ([
+        [],
+        ['value' => '192.0.2.1'],
+        ['value' => '192.0.2.1', 'version' => 'V4'],
+        ['value' => 'not-an-ip', 'version' => IpVersion::V4],
+        ['value' => "192.0.2.1\0", 'version' => IpVersion::V4],
+        ['value' => ' 192.0.2.1', 'version' => IpVersion::V4],
+        array_replace($valid, ['version' => IpVersion::V6]),
+        array_replace($valid, [$packedKey => inet_pton('127.0.0.1')]),
+        array_replace($valid, [$packedKey => '']),
+        array_replace($valid, [$packedKey => null]),
+        array_replace($valid, [$packedKey => 1]),
+        $valid + ['unexpected' => true],
+        ['value' => '192.0.2.1', 'version' => IpVersion::V4, 'packed' => inet_pton('192.0.2.1')],
+    ] as $properties) {
+        expect(fn () => unserialize($encode($properties)))->toThrow(\InvalidArgumentException::class);
+    }
+
+    // Restoring an equivalent IPv6 spelling still produces canonical state.
+    $restored = unserialize($encode(['value' => '2001:0DB8:0:0:0:0:0:1', 'version' => IpVersion::V6]));
+    expect($restored->value)->toBe('2001:db8::1');
+});
+
+it('bounds malformed textual addresses without rejecting the longest valid IPv6 notation', function (): void {
+    $longest = 'ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255';
+    expect(strlen($longest))->toBe(45)
+        ->and(IpAddress::isValidV6($longest))->toBeTrue()
+        ->and(IpAddress::tryFromString(str_repeat('f', 100000)))->toBeNull()
+        ->and(IpAddress::fromString(' 192.0.2.1 ')->value)->toBe('192.0.2.1');
+});

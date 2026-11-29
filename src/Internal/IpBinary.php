@@ -12,7 +12,8 @@ final class IpBinary
     public static function pack(string $address): ?string
     {
         // inet_pton throws ValueError for embedded NUL bytes.
-        if (str_contains($address, "\0")) {
+        // The longest valid IPv6 text with an embedded IPv4 address is 45 bytes.
+        if (strlen($address) > 45 || str_contains($address, "\0")) {
             return null;
         }
 
@@ -27,6 +28,12 @@ final class IpBinary
      */
     public static function parseCidr(string $cidr): ?array
     {
+        // Bound parsing work before splitting untrusted input. IPv6 text
+        // requires at most 45 bytes and the longest suffix is "/128".
+        if (strlen($cidr) > 49) {
+            return null;
+        }
+
         [$address, $rawPrefix] = explode('/', $cidr, 2) + [1 => null];
         $packed = self::pack($address);
         if ($packed === null) {

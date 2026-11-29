@@ -234,3 +234,18 @@ it('preserves raw CIDR parsing behavior and nullable construction', function ():
     }
     expect(IpNetwork::fromString('192.0.2.0/24')->contains("192.0.2.123\0"))->toBeFalse();
 });
+
+
+it('rejects oversized network input while accepting maximum-length IPv6 CIDR text', function (): void {
+    $longest = 'ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255/128';
+    expect(strlen($longest))->toBe(49)
+        ->and(IpNetwork::isValid($longest))->toBeTrue()
+        ->and((string) IpNetwork::fromString($longest))->toBe('ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff/128');
+
+    $address = IpAddress::fromString('192.0.2.1');
+    foreach ([str_repeat('f', 100000), '192.0.2.1/' . str_repeat('0', 100000)] as $input) {
+        expect(IpNetwork::tryFromString($input))->toBeNull()
+            ->and(IpNetwork::isValid($input))->toBeFalse()
+            ->and($address->isInRange($input))->toBeFalse();
+    }
+});

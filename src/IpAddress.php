@@ -311,6 +311,45 @@ final readonly class IpAddress implements Stringable, JsonSerializable
     }
 
 
+    /**
+     * Validate the native serialized representation before restoring readonly
+     * state. Older versions stored only value and version; the packed bytes
+     * were introduced later. Both valid formats remain readable.
+     *
+     * @param array<array-key, mixed> $data
+     * @throws InvalidArgumentException
+     */
+    public function __unserialize(array $data): void
+    {
+        $packedKey = "\0" . self::class . "\0packed";
+        $hasPacked = array_key_exists($packedKey, $data);
+        $value = $data['value'] ?? null;
+        $version = $data['version'] ?? null;
+
+        if (count($data) !== ($hasPacked ? 3 : 2)
+            || !is_string($value)
+            || !$version instanceof IpVersion
+        ) {
+            throw new InvalidArgumentException('Invalid serialized IP address.');
+        }
+
+        // Do not trim serialized values or trust redundant binary data.
+        $packed = IpBinary::pack($value);
+        if ($packed === null || ($hasPacked && $data[$packedKey] !== $packed)) {
+            throw new InvalidArgumentException('Invalid serialized IP address.');
+        }
+
+        $address = self::fromBinary($packed);
+        if ($address->version !== $version) {
+            throw new InvalidArgumentException('Invalid serialized IP address.');
+        }
+
+        $this->value = $address->value;
+        $this->version = $address->version;
+        $this->packed = $packed;
+    }
+
+
     private function mappedV4(): ?self
     {
         if (!$this->isV6()) {
