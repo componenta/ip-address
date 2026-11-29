@@ -34,23 +34,26 @@ final readonly class IpNetwork implements Stringable, JsonSerializable
      */
     public static function fromString(string $cidr): self
     {
-        $parsed = IpBinary::parseCidr($cidr);
-        if ($parsed === null) {
+        $prefix = 0;
+        $packed = IpBinary::parseCidr($cidr, $prefix);
+        if ($packed === null) {
             throw new InvalidArgumentException('Invalid IP network.');
         }
 
-        return self::fromPacked(...$parsed);
+        return self::fromPacked($packed, $prefix);
     }
 
     public static function tryFromString(string $cidr): ?self
     {
-        $parsed = IpBinary::parseCidr($cidr);
-        return $parsed === null ? null : self::fromPacked(...$parsed);
+        $prefix = 0;
+        $packed = IpBinary::parseCidr($cidr, $prefix);
+        return $packed === null ? null : self::fromPacked($packed, $prefix);
     }
 
     public static function isValid(string $cidr): bool
     {
-        return IpBinary::parseCidr($cidr) !== null;
+        $prefix = 0;
+        return IpBinary::parseCidr($cidr, $prefix) !== null;
     }
 
     /** @throws InvalidArgumentException If the prefix is outside the address family's range. */

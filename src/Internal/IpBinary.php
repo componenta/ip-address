@@ -23,34 +23,41 @@ final class IpBinary
 
     /**
      * Parse CIDR or a bare host address, without trimming or coercing input.
-     *
-     * @return array{string, int}|null
+     * The prefix is written only after successful validation.
      */
-    public static function parseCidr(string $cidr): ?array
+    public static function parseCidr(string $cidr, int &$prefix): ?string
     {
-        // Bound parsing work before splitting untrusted input. IPv6 text
-        // requires at most 45 bytes and the longest suffix is "/128".
+        // Bound parsing work before splitting untrusted input.
         if (strlen($cidr) > 49) {
             return null;
         }
 
-        [$address, $rawPrefix] = explode('/', $cidr, 2) + [1 => null];
-        $packed = self::pack($address);
-        if ($packed === null) {
-            return null;
+        $slash = strpos($cidr, '/');
+        if ($slash === false) {
+            $packed = self::pack($cidr);
+            if ($packed !== null) {
+                $prefix = strlen($packed) * 8;
+            }
+            return $packed;
         }
 
-        $bits = strlen($packed) * 8;
-        if ($rawPrefix === null) {
-            return [$packed, $bits];
-        }
-
+        $rawPrefix = substr($cidr, $slash + 1);
         if (preg_match('/\A(?:0|[1-9][0-9]{0,2})\z/', $rawPrefix) !== 1) {
             return null;
         }
 
-        $prefix = (int) $rawPrefix;
-        return $prefix <= $bits ? [$packed, $prefix] : null;
+        $packed = self::pack(substr($cidr, 0, $slash));
+        if ($packed === null) {
+            return null;
+        }
+
+        $bits = (int) $rawPrefix;
+        if ($bits > strlen($packed) * 8) {
+            return null;
+        }
+
+        $prefix = $bits;
+        return $packed;
     }
 
     /** The prefix must already be validated for the supplied byte length. */

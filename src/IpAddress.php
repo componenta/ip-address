@@ -35,13 +35,13 @@ final readonly class IpAddress implements Stringable, JsonSerializable
 
     public IpVersion $version;
     private string $packed;
+    public string $value;
 
-    private function __construct(
-        public string $value,
-        string $packed,
-    ) {
+    private function __construct(string $packed)
+    {
         $this->packed = $packed;
-        $this->version = str_contains($value, ':') ? IpVersion::V6 : IpVersion::V4;
+        $this->value = inet_ntop($packed);
+        $this->version = strlen($packed) === 4 ? IpVersion::V4 : IpVersion::V6;
     }
 
 
@@ -62,7 +62,7 @@ final readonly class IpAddress implements Stringable, JsonSerializable
             throw new InvalidArgumentException("Invalid IP address: {$ip}");
         }
 
-        return self::fromBinary($packed);
+        return new self($packed);
     }
 
     /** @throws InvalidArgumentException If the packed address is not 4 or 16 bytes. */
@@ -72,7 +72,7 @@ final readonly class IpAddress implements Stringable, JsonSerializable
             throw new InvalidArgumentException('Packed IP address must contain 4 or 16 bytes.');
         }
 
-        return new self(inet_ntop($packed), $packed);
+        return new self($packed);
     }
 
     public static function tryFromString(string $ip): ?self
@@ -202,8 +202,14 @@ final readonly class IpAddress implements Stringable, JsonSerializable
             return $cidr->contains($this);
         }
 
-        $parsed = IpBinary::parseCidr($cidr);
-        return $parsed !== null && IpBinary::matches($this->packed, $parsed[0], $parsed[1]);
+        // An identical canonical host is necessarily valid and needs no parser.
+        if ($cidr === $this->value) {
+            return true;
+        }
+
+        $prefix = 0;
+        $packed = IpBinary::parseCidr($cidr, $prefix);
+        return $packed !== null && IpBinary::matches($this->packed, $packed, $prefix);
     }
 
     /**
