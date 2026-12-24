@@ -39,8 +39,13 @@ final readonly class IpAddress implements Stringable, JsonSerializable
 
     private function __construct(string $packed)
     {
+        $text = inet_ntop($packed);
+        if ($text === false) {
+            throw new InvalidArgumentException('Invalid packed IP address.');
+        }
+
         $this->packed = $packed;
-        $this->value = inet_ntop($packed);
+        $this->value = $text;
         $this->version = strlen($packed) === 4 ? IpVersion::V4 : IpVersion::V6;
     }
 
@@ -324,9 +329,7 @@ final readonly class IpAddress implements Stringable, JsonSerializable
 
 
     /**
-     * Validate the native serialized representation before restoring readonly
-     * state. Older versions stored only value and version; the packed bytes
-     * were introduced later. Both valid formats remain readable.
+     * Restore the native representation only when text, family and packed bytes agree.
      *
      * @param array<array-key, mixed> $data
      * @throws InvalidArgumentException
@@ -334,20 +337,16 @@ final readonly class IpAddress implements Stringable, JsonSerializable
     public function __unserialize(array $data): void
     {
         $packedKey = "\0" . self::class . "\0packed";
-        $hasPacked = array_key_exists($packedKey, $data);
         $value = $data['value'] ?? null;
         $version = $data['version'] ?? null;
 
-        if (count($data) !== ($hasPacked ? 3 : 2)
-            || !is_string($value)
-            || !$version instanceof IpVersion
-        ) {
+        if (count($data) !== 3 || !is_string($value) || !$version instanceof IpVersion) {
             throw new InvalidArgumentException('Invalid serialized IP address.');
         }
 
         // Do not trim serialized values or trust redundant binary data.
         $packed = IpBinary::pack($value);
-        if ($packed === null || ($hasPacked && $data[$packedKey] !== $packed)) {
+        if ($packed === null || ($data[$packedKey] ?? null) !== $packed) {
             throw new InvalidArgumentException('Invalid serialized IP address.');
         }
 

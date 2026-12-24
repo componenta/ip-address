@@ -128,7 +128,7 @@ it('matches every CIDR prefix length against an independent bit string oracle', 
 });
 
 
-it('restores both native serialized address formats and preserves the current wire representation', function (): void {
+it('preserves the native address representation including packed bytes', function (): void {
     $class = IpAddress::class;
     $packedKey = "\0" . $class . "\0packed";
     $encode = static function (array $properties) use ($class): string {
@@ -137,18 +137,15 @@ it('restores both native serialized address formats and preserves the current wi
 
     foreach (['192.0.2.123', '2001:db8::123', '::ffff:192.0.2.123'] as $text) {
         $address = IpAddress::fromString($text);
-        $legacy = ['version' => $address->version, 'value' => $address->value];
         $current = ['version' => $address->version, $packedKey => $address->toBinary(), 'value' => $address->value];
 
         expect(serialize($address))->toBe($encode($current));
-        foreach ([$legacy, $current] as $properties) {
-            $restored = unserialize($encode($properties));
-            expect($restored)->toBeInstanceOf(IpAddress::class)
-                ->and($restored->equals($address))->toBeTrue()
-                ->and($restored->toBinary())->toBe($address->toBinary())
-                ->and($restored->version)->toBe($address->version)
-                ->and($restored->isPublic())->toBe($address->isPublic());
-        }
+        $restored = unserialize($encode($current));
+        expect($restored)->toBeInstanceOf(IpAddress::class)
+            ->and($restored->equals($address))->toBeTrue()
+            ->and($restored->toBinary())->toBe($address->toBinary())
+            ->and($restored->version)->toBe($address->version)
+            ->and($restored->isPublic())->toBe($address->isPublic());
     }
 });
 
@@ -162,10 +159,11 @@ it('rejects inconsistent and malformed serialized address state before using it'
     foreach ([
         [],
         ['value' => '192.0.2.1'],
-        ['value' => '192.0.2.1', 'version' => 'V4'],
-        ['value' => 'not-an-ip', 'version' => IpVersion::V4],
-        ['value' => "192.0.2.1\0", 'version' => IpVersion::V4],
-        ['value' => ' 192.0.2.1', 'version' => IpVersion::V4],
+        ['value' => '192.0.2.1', 'version' => IpVersion::V4],
+        array_replace($valid, ['version' => 'V4']),
+        array_replace($valid, ['value' => 'not-an-ip']),
+        array_replace($valid, ['value' => "192.0.2.1\0"]),
+        array_replace($valid, ['value' => ' 192.0.2.1']),
         array_replace($valid, ['version' => IpVersion::V6]),
         array_replace($valid, [$packedKey => inet_pton('127.0.0.1')]),
         array_replace($valid, [$packedKey => '']),
@@ -178,7 +176,11 @@ it('rejects inconsistent and malformed serialized address state before using it'
     }
 
     // Restoring an equivalent IPv6 spelling still produces canonical state.
-    $restored = unserialize($encode(['value' => '2001:0DB8:0:0:0:0:0:1', 'version' => IpVersion::V6]));
+    $restored = unserialize($encode([
+        'value' => '2001:0DB8:0:0:0:0:0:1',
+        'version' => IpVersion::V6,
+        $packedKey => inet_pton('2001:db8::1'),
+    ]));
     expect($restored->value)->toBe('2001:db8::1');
 });
 

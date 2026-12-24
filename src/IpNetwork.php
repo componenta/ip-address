@@ -112,7 +112,8 @@ final readonly class IpNetwork implements Stringable, JsonSerializable
         $hostBits = strlen($this->mask) * 8 - $this->prefixLength;
 
         // 2^128 requires 17 bytes, one more than the largest IPv6 address.
-        return IpBinary::toDecimal(chr(1 << ($hostBits % 8)) . str_repeat("\0", intdiv($hostBits, 8)));
+        $leadingByte = pack('C', 1 << ($hostBits % 8));
+        return IpBinary::toDecimal($leadingByte . str_repeat("\0", intdiv($hostBits, 8)));
     }
 
     public function equals(self $other): bool
