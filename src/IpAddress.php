@@ -8,6 +8,11 @@ use Componenta\Stdlib\Internal\IpBinary;
 use InvalidArgumentException;
 use JsonSerializable;
 use Stringable;
+use function implode;
+use function in_array;
+use function preg_match;
+use function substr;
+use function trim;
 
 final readonly class IpAddress implements Stringable, JsonSerializable
 {

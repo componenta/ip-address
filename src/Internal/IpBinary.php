@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Componenta\Stdlib\Internal;
 
+use function preg_match;
+use function str_contains;
+use function substr;
+
 /** @internal Operations on network-byte-order addresses and prefixes. */
 final class IpBinary
 {
